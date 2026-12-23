@@ -204,6 +204,16 @@ Download::set_pex_enabled(bool enabled) {
     m_ptr->info()->unset_flags(DownloadInfo::flag_pex_enabled);
 }
 
+bool
+Download::is_sequential_enabled() const {
+  return m_ptr->main()->delegator()->is_sequential();
+}
+
+void
+Download::set_sequential_enabled(bool enabled) {
+  m_ptr->main()->delegator()->set_sequential(enabled);
+}
+
 Object*
 Download::bencode() {
   return m_ptr->bencode();

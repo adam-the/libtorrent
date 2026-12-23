@@ -124,6 +124,7 @@ RequestList::~RequestList() {
 
   torrent::this_thread::scheduler()->erase(&m_delay_remove_choked);
   torrent::this_thread::scheduler()->erase(&m_delay_process_unordered);
+  torrent::this_thread::scheduler()->erase(&m_delay_stall_silent);
 }
 
 std::vector<const Piece*>
@@ -144,6 +145,9 @@ RequestList::delegate(uint32_t maxPieces) {
 
   // Use the last index returned for the next affinity
   m_affinity = transfers.back()->index();
+
+  if (m_delegator->is_sequential() && !m_delay_stall_silent.is_scheduled())
+    torrent::this_thread::scheduler()->wait_for_ceil_seconds(&m_delay_stall_silent, timeout_stall_silent);
 
   return pieces;
 }
@@ -167,6 +171,20 @@ RequestList::stall_prolonged() {
   move_requests(m_queues, bucket_unordered, bucket_stalled);
 
   // Currently leave the the requests until the peer gets disconnected. (?)
+}
+
+void
+RequestList::delay_stall_silent() {
+  if (!m_delegator->is_sequential() || (!is_downloading() && queued_empty() && unordered_empty()))
+    return;
+
+  // The rate is zero when nothing was received for ten seconds.
+  if (m_peer_chunks->download_throttle()->rate()->rate() == 0) {
+    stall_prolonged();
+    return;
+  }
+
+  torrent::this_thread::scheduler()->wait_for_ceil_seconds(&m_delay_stall_silent, interval_stall_silent);
 }
 
 void
@@ -380,6 +398,10 @@ RequestList::calculate_pipe_size(uint32_t rate, uint32_t max_size) {
       size = rate + 2;
     else
       size = rate / 5 + 18;
+
+    // Later chunks have to wait for what a slow peer has queued, so keep it to about five seconds.
+    if (m_delegator->is_sequential())
+      size = std::min(size, rate / 3 + 2);
 
   } else {
     if (rate < 10)

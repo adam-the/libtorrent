@@ -126,6 +126,38 @@ ChunkSelector::find(PeerChunks* pc) {
   return {entry.index, entry.high_priority};
 }
 
+// First index at or after 'first' that lies in priority ranges, is not completed and that the peer has.
+static uint32_t
+next_missing_in_ranges(const Bitfield* completed,
+                       const Bitfield* peer,
+                       const DownloadData::priority_ranges* ranges,
+                       uint32_t first) {
+  for (auto itr = ranges->find(first); itr != ranges->end(); ++itr) {
+    for (uint32_t index = std::max(first, itr->first); index != itr->second; ++index) {
+      if (!completed->get(index) && peer->get(index))
+        return index;
+    }
+  }
+
+  return ChunkSelector::invalid_chunk;
+}
+
+ChunkSelector::find_result
+ChunkSelector::find_sequential(const PeerChunks* pc, find_result from) const {
+  const Bitfield* completed = m_data->completed_bitfield();
+
+  if (from.high) {
+    uint32_t index = next_missing_in_ranges(completed, pc->bitfield(), m_data->high_priority(), from.index);
+
+    if (index != invalid_chunk)
+      return {index, true};
+
+    from.index = 0;
+  }
+
+  return {next_missing_in_ranges(completed, pc->bitfield(), m_data->normal_priority(), from.index), false};
+}
+
 void
 ChunkSelector::using_index(uint32_t index) {
   if (index >= size())

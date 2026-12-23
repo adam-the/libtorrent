@@ -208,6 +208,9 @@ LibTorrent_Test_SOURCES = $(LibTorrent_Test_Common) \
 	dht/test_dht_ipv6.cc \
 	dht/test_dht_ipv6.h \
 	\
+	download/test_sequential.cc \
+	download/test_sequential.h \
+	\
 	rak/ranges_test.cc \
 	rak/ranges_test.h \
 	\

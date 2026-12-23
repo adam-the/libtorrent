@@ -26,6 +26,11 @@ public:
   static constexpr std::chrono::microseconds timeout_choked_received{60s};
   static constexpr std::chrono::microseconds timeout_process_unordered{60s};
 
+  // Only used in sequential mode, where later chunks have to wait for what a silent peer has queued.
+  // Waiting for the keepalive timer to stall those requests takes minutes.
+  static constexpr std::chrono::microseconds timeout_stall_silent{10s};
+  static constexpr std::chrono::microseconds interval_stall_silent{2s};
+
   RequestList();
   ~RequestList();
 
@@ -83,6 +88,8 @@ private:
   void                 prepare_process_unordered(queues_type::iterator itr);
   void                 delay_process_unordered();
 
+  void                 delay_stall_silent();
+
   Delegator*           m_delegator{};
   PeerChunks*          m_peer_chunks{};
 
@@ -96,12 +103,14 @@ private:
 
   torrent::system::SchedulerEntry m_delay_remove_choked;
   torrent::system::SchedulerEntry m_delay_process_unordered;
+  torrent::system::SchedulerEntry m_delay_stall_silent;
 };
 
 inline
 RequestList::RequestList() {
   m_delay_remove_choked.slot()     = [this] { delay_remove_choked(); };
   m_delay_process_unordered.slot() = [this] { delay_process_unordered(); };
+  m_delay_stall_silent.slot()      = [this] { delay_stall_silent(); };
 }
 
 // TODO: Make sure queued_size is never too small.
