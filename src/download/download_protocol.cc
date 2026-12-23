@@ -116,7 +116,20 @@ DownloadProtocol::DownloadProtocol(download::DownloadContext* context)
 
   m_delegator.slot_chunk_find() = [this](auto pc) { return m_chunk_selector->find(pc); };
   m_delegator.slot_chunk_size() = [this](auto i) { return file_list()->chunk_index_size(i); };
-  m_delegator.slot_chunk_find_sequential() = [this](auto pc, auto from) { return m_chunk_selector->find_sequential(pc, from); };
+  m_delegator.slot_chunk_find_missing() = [this](auto pc, auto from) { return m_chunk_selector->find_missing(pc, from); };
+
+  // Only downloaders that make progress need other chunks from us. While we have no chunk yet, those that
+  // have none either may just have started too.
+  m_delegator.slot_chunk_find_sequential() = [this](auto pc) {
+      auto is_downloading = [this, pc](Peer* peer) {
+          auto* chunks = peer->m_ptr()->peer_chunks();
+
+          return chunks != pc && !chunks->is_seeder() &&
+                 (chunks->peer_rate()->rate() != 0 || (chunks->bitfield()->is_all_unset() && file_list()->completed_chunks() == 0));
+        };
+
+      return m_chunk_selector->find_sequential(pc, std::any_of(connection_list()->begin(), connection_list()->end(), is_downloading));
+    };
 
   m_delegator.transfer_list()->slot_canceled()  = [this](auto i) { m_chunk_selector->not_using_index(i); };
   m_delegator.transfer_list()->slot_queued()    = [this](auto i) { m_chunk_selector->using_index(i); };

@@ -58,6 +58,7 @@ struct TestDownload {
   torrent::BlockList*   started_chunk(uint32_t index);
 
   uint32_t                               size;
+  bool                                   others_downloading{false};
   TestData                               data;
   torrent::ChunkStatistics               statistics;
   torrent::ChunkSelector                 selector{&data};
@@ -110,7 +111,8 @@ TestDownload::TestDownload(uint32_t s) : size(s) {
 
   delegator.set_sequential(true);
   delegator.slot_chunk_find()            = [this](auto pc) { return selector.find(pc); };
-  delegator.slot_chunk_find_sequential() = [this](auto pc, auto from) { return selector.find_sequential(pc, from); };
+  delegator.slot_chunk_find_sequential() = [this](auto pc) { return selector.find_sequential(pc, others_downloading); };
+  delegator.slot_chunk_find_missing()    = [this](auto pc, auto from) { return selector.find_missing(pc, from); };
   delegator.slot_chunk_size()            = [](auto) { return blocks_per_chunk * block_size; };
 
   delegator.transfer_list()->slot_canceled()  = [this](auto index) { selector.not_using_index(index); };
@@ -252,7 +254,7 @@ TestSequential::test_first_and_last_chunk() {
   CPPUNIT_ASSERT((download.add_seeder()->request(6) == block_list{0, 1, 18, 19, 2, 3}));
 }
 
-// The order follows the current priorities, also for chunks started before they changed.
+// The order follows the current priorities, also for chunks that others started before they changed.
 void
 TestSequential::test_priority_change() {
   TestDownload download(10);
@@ -264,7 +266,7 @@ TestSequential::test_priority_change() {
   CPPUNIT_ASSERT((seeder->request(1) == block_list{0}));
 
   download.set_priorities(make_ranges({{4, 6}}), make_ranges({{0, 4}, {6, 10}}));
-  CPPUNIT_ASSERT((seeder->request(4) == block_list{9, 10, 11, 1}));
+  CPPUNIT_ASSERT((seeder->request(4) == block_list{1, 9, 10, 11}));
 
   // A chunk that is no longer wanted is only finished when there is nothing else to do.
   download.set_priorities({}, make_ranges({{8, 9}}));
@@ -273,6 +275,92 @@ TestSequential::test_priority_change() {
 
   peer->requests.clear();
   CPPUNIT_ASSERT((seeder->request(2) == block_list{8}));
+}
+
+// A chunk that no other downloader has comes first, and so does one that less than a third as many have.
+void
+TestSequential::test_rare_chunk() {
+  for (bool ask_seeder : {true, false}) {
+    for (uint32_t copies = 0; copies <= 7; ++copies) {
+      TestDownload download(11);
+
+      // Nobody has all chunks but the seeder.
+      download.set_priorities({}, make_ranges({{0, 10}}));
+
+      for (uint32_t i = 0; i < copies; ++i)
+        download.add_peer({0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+
+      for (uint32_t i = copies; i < 7; ++i)
+        download.add_peer({0, 1, 2, 3, 4, 5, 6, 7, 8});
+
+      auto* peer = ask_seeder ? download.add_seeder() : download.add_peer({0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+
+      download.others_downloading = true;
+
+      if (copies < 3)
+        CPPUNIT_ASSERT((peer->request(2) == block_list{18, 19}));
+
+      CPPUNIT_ASSERT((peer->request(4) == block_list{0, 1, 2, 3}));
+    }
+  }
+}
+
+// Chunks that were started are finished first.
+void
+TestSequential::test_rare_chunk_waits() {
+  TestDownload download(10);
+  download.others_downloading = true;
+
+  auto* peer   = download.add_peer({0});
+  auto* seeder = download.add_seeder();
+
+  CPPUNIT_ASSERT((peer->request(1) == block_list{0}));
+  CPPUNIT_ASSERT((seeder->request(1) == block_list{1}));
+
+  // Nobody has any of the others.
+  auto first = seeder->request(1);
+
+  CPPUNIT_ASSERT(first.size() == 1 && first[0] % blocks_per_chunk == 0);
+  CPPUNIT_ASSERT((seeder->request(1) == block_list{first[0] + 1}));
+}
+
+void
+TestSequential::test_rare_chunk_priorities() {
+  TestDownload download(40);
+  download.others_downloading = true;
+  download.set_priorities(make_ranges({{20, 40}}), make_ranges({{0, 20}}));
+
+  auto* seeder = download.add_seeder();
+
+  for (int i = 0; i < 40; ++i)
+    CPPUNIT_ASSERT((seeder->request(2).at(0) / blocks_per_chunk >= 20) == (i < 20));
+}
+
+// While there is one seeder, all rare chunks are equal. With more, the early ones are preferred.
+void
+TestSequential::test_rare_chunk_seeders() {
+  TestDownload download(1000);
+  auto*        seeder = download.add_seeder();
+
+  auto average_index = [&] {
+      double sum = 0;
+
+      for (int i = 0; i < 1000; ++i)
+        sum += download.selector.find_sequential(&seeder->chunks, true).index;
+
+      return sum / 1000;
+    };
+
+  // The averages of a uniform random number, its square and its cube.
+  CPPUNIT_ASSERT_DOUBLES_EQUAL(500, average_index(), 50);
+
+  download.add_seeder();
+  CPPUNIT_ASSERT_DOUBLES_EQUAL(333, average_index(), 50);
+
+  for (int i = 0; i < 3; ++i) {
+    download.add_seeder();
+    CPPUNIT_ASSERT_DOUBLES_EQUAL(250, average_index(), 50);
+  }
 }
 
 void
@@ -361,7 +449,7 @@ TestSequential::test_slow_peer() {
   }
 
   CPPUNIT_ASSERT(slow->requests.stalled_empty());
-  CPPUNIT_ASSERT((seeder->request(1) == block_list{2}));
+  CPPUNIT_ASSERT((seeder->request(2) == block_list{2, 3}));
 
   // Now it stops sending.
   advance_time(9s);

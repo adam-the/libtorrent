@@ -17,10 +17,6 @@ Delegator::delegate(PeerChunks* peerChunks, std::optional<uint32_t> affinity, ui
   std::vector<BlockTransfer*> new_transfers;
   PeerInfo* peerInfo = peerChunks->peer_info();
 
-  // Only leaves endgame duplicates and chunks that are no longer wanted to the steps below.
-  if (m_sequential)
-    delegate_sequential(new_transfers, maxPieces, peerChunks);
-
   // Find piece with same index as affinity. This affinity should ensure that we
   // never start another piece while the chunk this peer used to download is still
   // in progress.
@@ -35,6 +31,9 @@ Delegator::delegate(PeerChunks* peerChunks, std::optional<uint32_t> affinity, ui
         delegate_from_blocklist(new_transfers, maxPieces, itr, peerInfo);
     }
   }
+
+  if (m_sequential)
+    delegate_first_chunks(new_transfers, maxPieces, peerChunks);
 
   // Prioritize full seeders
   if (peerChunks->is_seeder()) {
@@ -109,59 +108,44 @@ void
 Delegator::delegate_new_chunks(std::vector<BlockTransfer*> &transfers, uint32_t maxPieces, PeerChunks* pc) {
   // Find new chunks and if successful, add all possible pieces into `transfers`
   while (transfers.size() < maxPieces) {
-    auto pick = m_slot_chunk_find(pc);
+    auto pick = m_sequential ? m_slot_chunk_find_sequential(pc) : m_slot_chunk_find(pc);
 
     if (pick.index == ChunkSelector::invalid_chunk)
       return;
 
-    delegate_from_blocklist(transfers, maxPieces, start_chunk(pick, pc), pc->peer_info());
+    auto itr = m_transfers.insert(Piece(pick.index, 0, m_slot_chunk_size(pick.index)), block_size);
+
+    (*itr)->set_by_seeder(pc->is_seeder());
+
+    if (pick.high)
+      (*itr)->set_priority(PRIORITY_HIGH);
+    else
+      (*itr)->set_priority(PRIORITY_NORMAL);
+
+    delegate_from_blocklist(transfers, maxPieces, *itr, pc->peer_info());
   }
 }
 
-// Each peer gets the earliest blocks it has that still need a request, also in chunks that were
-// started by others. If peers kept to their own chunks, a slow or lost one would leave a hole behind.
+// Every peer helps to finish the first chunks before it starts another one. If peers kept to their own
+// chunks, a slow or lost one would leave a hole behind.
 void
-Delegator::delegate_sequential(std::vector<BlockTransfer*> &transfers, uint32_t maxPieces, PeerChunks* pc) {
+Delegator::delegate_first_chunks(std::vector<BlockTransfer*> &transfers, uint32_t maxPieces, PeerChunks* pc) {
   ChunkSelector::find_result next{0, true};
 
   while (transfers.size() < maxPieces) {
-    next = m_slot_chunk_find_sequential(pc, next);
+    next = m_slot_chunk_find_missing(pc, next);
 
     if (next.index == ChunkSelector::invalid_chunk)
       return;
 
-    auto  itr        = m_transfers.find(next.index);
-    auto* block_list = itr != m_transfers.end() ? *itr : start_chunk(next, pc);
+    auto itr = m_transfers.find(next.index);
 
-    for (auto& block : *block_list) {
-      if (transfers.size() >= maxPieces)
-        return;
+    if (itr == m_transfers.end())
+      return;
 
-      if (block.is_finished() || !block.is_stalled())
-        continue;
-
-      auto* transfer = block.insert(pc->peer_info());
-
-      if (transfer != nullptr)
-        transfers.push_back(transfer);
-    }
-
+    delegate_from_blocklist(transfers, maxPieces, *itr, pc->peer_info());
     next.index++;
   }
-}
-
-BlockList*
-Delegator::start_chunk(ChunkSelector::find_result pick, PeerChunks* pc) {
-  auto itr = m_transfers.insert(Piece(pick.index, 0, m_slot_chunk_size(pick.index)), block_size);
-
-  (*itr)->set_by_seeder(pc->is_seeder());
-
-  if (pick.high)
-    (*itr)->set_priority(PRIORITY_HIGH);
-  else
-    (*itr)->set_priority(PRIORITY_NORMAL);
-
-  return *itr;
 }
 
 void

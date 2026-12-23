@@ -52,11 +52,14 @@ public:
 
   find_result         find(PeerChunks* pc);
 
-  // Used instead of find() in sequential mode. Returns the first chunk at or after 'from' that is
-  // missing and that the peer has, including those already in progress.
-  //
-  // All high priority chunks come before the normal ones, find() mixes them. Start with '{0, true}'.
-  find_result         find_sequential(const PeerChunks* pc, find_result from) const;
+  // Used instead of find() in sequential mode. Returns the first chunk in order that the peer has, or
+  // one that the other downloaders are short of. All high priority chunks come before the normal ones,
+  // find() mixes them.
+  find_result         find_sequential(const PeerChunks* pc, bool others_downloading) const;
+
+  // The first chunk at or after 'from' that is missing and that the peer has, including those already
+  // in progress. Has the same order as find_sequential(), start with '{0, true}'.
+  find_result         find_missing(const PeerChunks* pc, find_result from) const;
 
   // Call this to set the index as being downloaded, finished etc,
   // thus ignored. Propably should find a better name for this.

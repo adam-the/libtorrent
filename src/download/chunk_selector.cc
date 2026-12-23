@@ -3,7 +3,9 @@
 #include "download/chunk_selector.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <vector>
 
 #include "download/chunk_statistics.h"
 #include "protocol/peer_chunks.h"
@@ -126,6 +128,56 @@ ChunkSelector::find(PeerChunks* pc) {
   return {entry.index, entry.high_priority};
 }
 
+// Chunks that no other downloader has go first, and so do those that less than a third as many have as the
+// first one in order. If everybody took the first of them, all would ask the seeders for the same one, so
+// take one at random.
+//
+// Prefer the earlier ones if there are several seeders. A single one may leave before the end of the
+// torrent has spread.
+ChunkSelector::find_result
+ChunkSelector::find_sequential(const PeerChunks* pc, bool others_downloading) const {
+  // The statistics leave out seeders and include the peer itself.
+  int own_copy = pc->using_counter() && !pc->is_seeder();
+
+  for (bool high : {true, false}) {
+    std::vector<uint32_t> rare;
+    uint32_t              first        = invalid_chunk;
+    int                   first_copies = 0;
+
+    for (auto [begin, end] : high ? *m_data->high_priority() : *m_data->normal_priority()) {
+      for (uint32_t index = begin; index != end; ++index) {
+        if (!m_data->untouched_bitfield()->get(index) || !pc->bitfield()->get(index))
+          continue;
+
+        if (!others_downloading)
+          return {index, high};
+
+        int copies = m_statistics->rarity(index) - own_copy;
+
+        if (first == invalid_chunk) {
+          first        = index;
+          first_copies = copies;
+        }
+
+        if (copies == 0 || copies * 3 < first_copies)
+          rare.push_back(index);
+      }
+    }
+
+    if (!rare.empty()) {
+      auto preference = std::clamp<uint32_t>(m_statistics->complete(), 1, 3);
+      auto position   = std::pow(random() / (RAND_MAX + 1.0), preference);
+
+      return {rare[static_cast<size_t>(rare.size() * position)], high};
+    }
+
+    if (first != invalid_chunk)
+      return {first, high};
+  }
+
+  return {invalid_chunk, false};
+}
+
 // First index at or after 'first' that lies in priority ranges, is not completed and that the peer has.
 static uint32_t
 next_missing_in_ranges(const Bitfield* completed,
@@ -143,7 +195,7 @@ next_missing_in_ranges(const Bitfield* completed,
 }
 
 ChunkSelector::find_result
-ChunkSelector::find_sequential(const PeerChunks* pc, find_result from) const {
+ChunkSelector::find_missing(const PeerChunks* pc, find_result from) const {
   const Bitfield* completed = m_data->completed_bitfield();
 
   if (from.high) {

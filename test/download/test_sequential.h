@@ -8,6 +8,10 @@ class TestSequential : public TestFixtureWithMainThread {
   CPPUNIT_TEST(test_high_priority_first);
   CPPUNIT_TEST(test_first_and_last_chunk);
   CPPUNIT_TEST(test_priority_change);
+  CPPUNIT_TEST(test_rare_chunk);
+  CPPUNIT_TEST(test_rare_chunk_waits);
+  CPPUNIT_TEST(test_rare_chunk_priorities);
+  CPPUNIT_TEST(test_rare_chunk_seeders);
 
   CPPUNIT_TEST(test_started_chunk);
   CPPUNIT_TEST(test_lost_peer);
@@ -28,6 +32,10 @@ public:
   void test_high_priority_first();
   void test_first_and_last_chunk();
   void test_priority_change();
+  void test_rare_chunk();
+  void test_rare_chunk_waits();
+  void test_rare_chunk_priorities();
+  void test_rare_chunk_seeders();
 
   void test_started_chunk();
   void test_lost_peer();
