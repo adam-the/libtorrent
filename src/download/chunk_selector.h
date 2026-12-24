@@ -45,9 +45,7 @@ public:
   void                initialize(ChunkStatistics* cs);
   void                cleanup();
 
-  // Call this once you've modified the bitfield or priorities to
-  // update cached information. This must be called once before using
-  // find.
+  // Call this once you've modified the bitfield or priorities.
   void                update_priorities();
 
   find_result         find(PeerChunks* pc);
@@ -68,7 +66,7 @@ public:
   // downloading.
   //
   // Returns whetever we're interested in that piece.
-  bool                received_have_chunk(PeerChunks* pc, uint32_t index);
+  bool                received_have_chunk(uint32_t index);
 
 private:
   bool                search_linear(const Bitfield* bf, utils::PartialQueue* pq, const DownloadData::priority_ranges* ranges, bool high_priority, uint32_t first, uint32_t last);
@@ -79,15 +77,12 @@ private:
 //   inline uint32_t     search_rarest_range(const Bitfield* bf, uint32_t first, uint32_t last);
 //   inline uint32_t     search_rarest_byte(uint8_t wanted);
 
-  void                advance_position();
-
   DownloadData*      m_data;
 
   ChunkStatistics*    m_statistics;
 
-  utils::PartialQueue m_shared_queue;
+  utils::PartialQueue m_queue;
 
-  uint32_t            m_position;
   int64_t             m_high_selection_balance{};
 };
 

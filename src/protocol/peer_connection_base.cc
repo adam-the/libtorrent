@@ -127,8 +127,6 @@ PeerConnectionBase::initialize(DownloadProtocol* download, PeerInfo* peerInfo, i
   // Hmm... cleanup?
 //   update_interested();
 
-  m_peer_chunks.download_cache()->clear();
-
   if (!m_download->is_done()) {
     m_down.mark_interested_and_schedule();
   }
@@ -255,8 +253,6 @@ PeerConnectionBase::receive_download_choke(bool choke) {
   }
 
   if (choke) {
-    m_peer_chunks.download_cache()->disable();
-
     // If the queue isn't empty, then we might still receive some
     // pieces, so don't remove us from throttle or release the chunk.
     if (!request_list()->is_downloading() && request_list()->queued_empty()) {

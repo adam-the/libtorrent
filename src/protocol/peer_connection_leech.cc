@@ -64,8 +64,6 @@ PeerConnection<type>::update_interested() {
   if (type != download::Download::CONNECTION_LEECH)
     return;
 
-  m_peer_chunks.download_cache()->clear();
-
   if (m_down.is_interested())
     return;
 
@@ -795,7 +793,7 @@ PeerConnection<type>::read_have_chunk(uint32_t index) {
   if (m_down.is_interested() && m_down.has_pending_request())
     return;
 
-  if (!m_download->chunk_selector()->received_have_chunk(&m_peer_chunks, index))
+  if (!m_download->chunk_selector()->received_have_chunk(index))
     return;
 
   if (m_down.is_uninterested()) {

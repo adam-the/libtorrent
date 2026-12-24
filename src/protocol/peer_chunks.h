@@ -14,7 +14,6 @@
 #include "torrent/ext/unordered_vector.h"
 #include "torrent/rate.h"
 #include "torrent/system/scheduler.h"
-#include "utils/partial_queue.h"
 
 namespace torrent {
 
@@ -38,8 +37,6 @@ public:
 
   Bitfield*           bitfield()                    { return &m_bitfield; }
   const Bitfield*     bitfield() const              { return &m_bitfield; }
-
-  auto*               download_cache()              { return &m_downloadCache; }
 
   const auto*         upload_queue() const          { return &m_uploadQueue; }
   auto*               cancel_queue()                { return &m_cancelQueue; }
@@ -80,8 +77,6 @@ private:
   bool                m_usingCounter{false};
 
   Bitfield            m_bitfield;
-
-  utils::PartialQueue m_downloadCache;
 
   struct upload_cache_entry {
     uint32_t index;

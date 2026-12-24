@@ -3,9 +3,11 @@
 
 #include <array>
 #include <cinttypes>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 namespace torrent::utils {
 
@@ -61,7 +63,8 @@ public:
   // Only call this when pop'ing as it moves the index.
   bool                prepare_pop();
 
-  mapped_type         pop();
+  // Pops a random element of the layer found by prepare_pop().
+  mapped_type         pop_random();
 
 private:
   PartialQueue(const PartialQueue&) = delete;
@@ -152,11 +155,16 @@ PartialQueue::prepare_pop() {
 }
 
 inline PartialQueue::mapped_type
-PartialQueue::pop() {
+PartialQueue::pop_random() {
   if (m_index >= num_layers || m_layers[m_index].first >= m_layers[m_index].second)
-    throw std::logic_error("PartialQueue::pop() bad state.");
+    throw std::logic_error("PartialQueue::pop_random() bad state.");
 
-  return m_data.get()[m_index * m_max_layer_size + m_layers[m_index].first++];
+  auto& [first, last] = m_layers[m_index];
+  auto* layer         = m_data.get() + m_index * m_max_layer_size;
+
+  std::swap(layer[first], layer[first + random() % (last - first)]);
+
+  return layer[first++];
 }
 
 } // namespace torrent::utils
